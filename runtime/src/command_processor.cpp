@@ -741,7 +741,42 @@ void CommandProcessorStart()
                 if (!idle)
                     TimelineEvent('S');
                 idle = true;
-                WaitForSingleObject(CpWakeEvent(), 1); // was Sleep(1): CommandProcessorWake cuts the wait short
+                // Guest register writes land in memory (no hook): watch the ring write pointer for a short
+                // spin first, then sleep 1 ms or until CommandProcessorWake (ported from Blacklist 360
+                // 4072099). The spin also ends on a wake (an interrupt handler returned) or once a stalled
+                // WAIT_REG_MEM is met: D3D raises an interrupt and waits for its handler to clear a word,
+                // and spinning on WPTR alone would burn the whole spin on each (Blacklist 89b00b4).
+                // SCDA_CP_SPIN_US=<n> (default 300, 0 = no spin, the wake wait only).
+                // SCDA_CP_SPIN_OLD=1: the spin watches WPTR only.
+                static const long spinUs = getenv("SCDA_CP_SPIN_US") ? atol(getenv("SCDA_CP_SPIN_US")) : 300;
+                static const bool spinOld = getenv("SCDA_CP_SPIN_OLD") != nullptr;
+                const uint32_t wptr = GpuRegister(kRegCpRbWptr);
+                bool moved = false;
+                if (spinUs > 0)
+                {
+                    LARGE_INTEGER f, t0, t;
+                    QueryPerformanceFrequency(&f);
+                    QueryPerformanceCounter(&t0);
+                    for (uint32_t i = 0;; i++)
+                    {
+                        if (GpuRegister(kRegCpRbWptr) != wptr ||
+                            (!spinOld && (WaitForSingleObject(CpWakeEvent(), 0) == WAIT_OBJECT_0 ||
+                                          (g_waitSince && PollCondition(g_stalledWait[0], g_stalledWait[1], g_stalledWait[2], g_stalledWait[3])))))
+                        {
+                            moved = true;
+                            break;
+                        }
+                        QueryPerformanceCounter(&t);
+                        if ((t.QuadPart - t0.QuadPart) * 1000000 / f.QuadPart >= spinUs)
+                            break;
+                        if (i & 15)
+                            YieldProcessor();
+                        else
+                            SwitchToThread();
+                    }
+                }
+                if (!moved)
+                    WaitForSingleObject(CpWakeEvent(), 1); // was Sleep(1): CommandProcessorWake cuts the wait short
             }
             else if (idle)
             {

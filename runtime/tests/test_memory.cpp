@@ -127,3 +127,36 @@ TEST(query_statistics_reports_pages)
     CHECK_EQ(GuestLoad32(s + 12), 0x20000u - 0x2000u - 0x1300u - 0x100u); // test allocator: 1 MB
     CHECK_EQ(GuestLoad32(s + 20), 0x100000u);
 }
+
+// Gear (dlmalloc) munmap releases a large block only when this query reports base == allocation base == the
+// block, committed, region size <= the block size; the old failing stub leaked every freed large block.
+TEST(query_virtual_memory_reports_allocation_regions)
+{
+    TestGuestBase();
+    uint32_t st;
+    const uint32_t a = Allocate(0, 0x90000, kMemReserve | kMemCommit | 0x20000000, &st); // MEM_LARGE_PAGES
+    CHECK_EQ(st, 0u);
+    auto query = [](uint32_t addr, uint32_t* out)
+    {
+        PPCContext ctx{};
+        ctx.r3.u64 = addr;
+        ctx.r4.u64 = 0x40300100;
+        __imp__NtQueryVirtualMemory(ctx, g_base);
+        for (int i = 0; i < 7; i++)
+            out[i] = GuestLoad32(0x40300100 + i * 4);
+        return ctx.r3.u32;
+    };
+    uint32_t m[7];
+    CHECK_EQ(query(a, m), 0u);
+    CHECK_EQ(m[0], a);          // BaseAddress
+    CHECK_EQ(m[1], a);          // AllocationBase
+    CHECK_EQ(m[3], 0x90000u);   // RegionSize
+    CHECK_EQ(m[4], 0x1000u);    // MEM_COMMIT
+    CHECK_EQ(query(a + 0x12345, m), 0u);
+    CHECK_EQ(m[0], a + 0x12000);
+    CHECK_EQ(m[1], a);
+    CHECK_EQ(m[3], 0x90000u - 0x12000);
+    CHECK_EQ(Free(a, 0, kMemRelease), 0u);
+    CHECK_EQ(query(a, m), 0u);
+    CHECK_EQ(m[4], 0x10000u);   // MEM_FREE
+}

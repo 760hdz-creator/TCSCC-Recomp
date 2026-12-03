@@ -446,9 +446,7 @@ SCDA_IMPORT(ObDeleteSymbolicLink) { ctx.r3.u64 = 0; }
 
 // ---- Memory / volume queries ----
 
-// NtQueryVirtualMemory(BaseAddress, MEMORY_BASIC_INFORMATION*): only VirtualQuery (sub_821E2D70)
-// calls it; region tables are not kept, so it fails and VirtualQuery returns 0.
-SCDA_IMPORT(NtQueryVirtualMemory) { ctx.r3.u64 = 0xC000000D; } // STATUS_INVALID_PARAMETER
+// NtQueryVirtualMemory: memory.cpp (real region query since the Blacklist 360 port).
 
 // NtQueryVolumeInformationFile(Handle, IO_STATUS_BLOCK*, Info, Length, Class): not supported.
 SCDA_IMPORT(NtQueryVolumeInformationFile)

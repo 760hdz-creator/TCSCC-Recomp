@@ -89,6 +89,41 @@ SCDA_IMPORT(NtFreeVirtualMemory)
     ctx.r3.u64 = 0;
 }
 
+// NtQueryVirtualMemory(BaseAddress, X_MEMORY_BASIC_INFORMATION*): 7 big-endian u32 (Xenia layout) BaseAddress,
+// AllocationBase, AllocationProtect, RegionSize, State, Protect, Type. Was a failing stub (VirtualQuery sub_821E2D70
+// then returned 0; region tables were not kept). Ported from Blacklist 360 (6069daf, 0557a3c): its Gear allocator
+// (dlmalloc) munmap frees a large mmapped block only when the query says base == allocation base == the block,
+// committed, region size <= block size. With the stub every freed large block kept its pages (Blacklist mission 1:
+// Gear held ~566 MB for 145 MB live). Regions: an allocation from the queried page to its end, committed
+// (decommitted pages are not tracked; they are zeroed and recommitted in place). Outside any allocation: one free
+// page. SCDA_NO_QUERY_VM=1: the old failing stub.
+SCDA_IMPORT(NtQueryVirtualMemory)
+{
+    static const bool old = getenv("SCDA_NO_QUERY_VM") != nullptr;
+    const uint32_t addr = ctx.r3.u32, info = ctx.r4.u32;
+    if (old || !info)
+    {
+        ctx.r3.u64 = 0xC000000D; // STATUS_INVALID_PARAMETER
+        return;
+    }
+    constexpr uint32_t kMemCommit = 0x1000, kMemFree = 0x10000, kMemPrivate = 0x20000, kPageReadWrite = 0x04;
+    const uint32_t page = addr & ~0xFFFu;
+    const uint32_t allocBase = GuestAllocations().BaseOf(addr), allocSize = GuestAllocations().SizeOf(addr);
+    const bool used = allocSize != 0;
+    GuestStore32(info + 0, page);
+    GuestStore32(info + 4, used ? allocBase : 0);
+    GuestStore32(info + 8, used ? kPageReadWrite : 0);
+    GuestStore32(info + 12, used ? allocBase + allocSize - page : 0x1000);
+    GuestStore32(info + 16, used ? kMemCommit : kMemFree);
+    GuestStore32(info + 20, used ? kPageReadWrite : 0);
+    GuestStore32(info + 24, used ? kMemPrivate : 0);
+    static int logged = 0;
+    if (logged++ < 8)
+        RuntimeLog("[mem] NtQueryVirtualMemory 0x%08X -> base 0x%08X size 0x%X %s lr 0x%08X\n", addr, allocBase,
+            used ? allocBase + allocSize - page : 0x1000, used ? "commit" : "free", uint32_t(ctx.lr));
+    ctx.r3.u64 = 0;
+}
+
 // MmAllocatePhysicalMemoryEx(Flags, Size, Protect, MinAddress, MaxAddress, Alignment)
 SCDA_IMPORT(MmAllocatePhysicalMemoryEx)
 {
