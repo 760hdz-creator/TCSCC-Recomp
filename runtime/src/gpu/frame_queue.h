@@ -341,7 +341,12 @@ public:
         }
         // A guest frame may be split into partial Frames + its rest: drop all of it or nothing
         // (presenting the rest without its partials would show a frame with whole passes missing).
-        while (m_done.size() > m_max)
+        // The cap counts guest frames, not queue entries (Blacklist 360 f21f645): a frame split into many
+        // partials counted once per partial and dropped whole frames as soon as a few partials were queued;
+        // their queries got the fallback, so the title ran further ahead and split more (Blacklist prologue
+        // at 60 fps: 3 of 100 frames shown). SCDA_DROP_BY_ENTRIES=1: old rule.
+        static const bool byEntries = getenv("SCDA_DROP_BY_ENTRIES") != nullptr;
+        while (byEntries ? m_done.size() > m_max : QueuedGuestFramesLocked() > m_max)
         {
             const uint64_t n = m_done.front().stats.frame;
             do
@@ -393,6 +398,14 @@ public:
     }
 
 private:
+    // Guest frames in m_done (entries of one guest frame are adjacent: its partials, then its rest).
+    size_t QueuedGuestFramesLocked() const
+    {
+        size_t n = 0;
+        for (size_t i = 0; i < m_done.size(); i++)
+            n += i == 0 || m_done[i].stats.frame != m_done[i - 1].stats.frame;
+        return n;
+    }
     void HandOverPartial(std::chrono::steady_clock::time_point now)
     {
         TimelineEvent('P', uint32_t(m_open.draws.size()));
