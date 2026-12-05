@@ -201,6 +201,9 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             raw.header.dwType == RIM_TYPEMOUSE && (raw.data.mouse.lLastX || raw.data.mouse.lLastY))
         {
             const RAWMOUSE& m = raw.data.mouse;
+            // Mouse look with the cursor free (windowed before the capturing click): the motion is the
+            // user reaching for the title bar or dragging the window, not a camera turn.
+            const bool toGame = !MouseLookOn() || g_cursorHeld;
             const bool absolute = (m.usFlags & MOUSE_MOVE_ABSOLUTE) != 0;
             MouseEvent(absolute ? MouseEventKind::RawAbsolute : MouseEventKind::RawRelative);
             static bool logged[2];
@@ -213,11 +216,11 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 const bool virt = (m.usFlags & MOUSE_VIRTUAL_DESKTOP) != 0;
                 const int x = MulDiv(m.lLastX, GetSystemMetrics(virt ? SM_CXVIRTUALSCREEN : SM_CXSCREEN), 65535);
                 const int y = MulDiv(m.lLastY, GetSystemMetrics(virt ? SM_CYVIRTUALSCREEN : SM_CYSCREEN), 65535);
-                if (g_absX != INT_MIN)
+                if (g_absX != INT_MIN && toGame)
                     MouseAccumulate(x - g_absX, y - g_absY, 0);
                 g_absX = x, g_absY = y;
             }
-            else
+            else if (toGame)
                 MouseAccumulate(m.lLastX, m.lLastY, 0);
         }
         return DefWindowProcW(hwnd, msg, wp, lp);
@@ -240,7 +243,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         MouseEvent(MouseEventKind::WindowMove);
         break;
     case WM_MOUSEWHEEL:
-        MouseAccumulate(0, 0, GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA);
+        if (!MouseLookOn() || g_cursorHeld)
+            MouseAccumulate(0, 0, GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA);
         return 0;
     case WM_CLOSE:
         // Guest threads have no shutdown path: end the process.
