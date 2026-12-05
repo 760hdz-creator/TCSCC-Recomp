@@ -316,3 +316,5 @@ Xbox and Xbox 360 are trademarks of Microsoft.
   from your own disc on your own PC, the same way other Xbox 360 recompilation projects do.
 - **Screenshots** in `docs/images/` were taken with this project running the author's own copy of the game. They're
   only here to show progress. The banner is the author's own artwork.
+- **Rights holders:** if you have a concern, please open an issue or contact the maintainer, and it will be handled
+  quickly.
