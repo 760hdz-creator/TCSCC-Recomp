@@ -40,6 +40,31 @@ constexpr uint32_t kSharpen[] = { 0, 25, 50, 75, 100 };
 constexpr uint32_t kGamma[] = { 70, 80, 90, 100, 110, 120, 130, 140, 150 };
 constexpr float kSensitivity[] = { 0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 2.5f, 3.0f, 4.0f, 5.0f };
 
+// GRAPHICS CARD row: AUTO, then each hardware GPU (names upper-cased for the menu font).
+int g_gpu = -1; // row value as saved ([Display] Gpu, applies at the next start)
+const std::vector<std::string>& GpuNames()
+{
+    static const std::vector<std::string> names = HardwareGpuNames();
+    return names;
+}
+std::vector<const char*> GpuValues()
+{
+    static std::vector<std::string> upper;
+    upper.clear();
+    for (std::string n : GpuNames())
+    {
+        for (const char* mark : { "(TM)", "(tm)", "(R)", "(r)" })
+            for (size_t at; (at = n.find(mark)) != std::string::npos;)
+                n.erase(at, strlen(mark));
+        std::transform(n.begin(), n.end(), n.begin(), [](unsigned char c) { return char(toupper(c)); });
+        upper.push_back(n);
+    }
+    std::vector<const char*> v{ "AUTO" };
+    for (const std::string& n : upper)
+        v.push_back(n.c_str());
+    return v;
+}
+
 int StepIndex(const uint32_t* steps, int n, uint32_t v)
 {
     int best = 0;
@@ -54,6 +79,27 @@ const std::vector<Row>& Rows()
     static const std::vector<Row> rows = {
         { "WINDOW MODE", "Borderless and Fullscreen both fill the monitor the window is on.", { "WINDOWED", "BORDERLESS", "FULLSCREEN" },
           [](const DisplaySettings& s) { return int(s.mode); }, [](DisplaySettings& s, int v) { s.mode = DisplaySettings::Mode(v); } },
+        { "GRAPHICS CARD", "The GPU the game renders on. Auto picks the graphics card with the most video memory, so a dedicated card is used over integrated graphics. Applies the next time the game starts.",
+          GpuValues(),
+          [](const DisplaySettings&) {
+              if (g_gpu < 0)
+              {
+                  g_gpu = 0;
+                  const std::string want = GpuSetting();
+                  for (size_t i = 0; i < GpuNames().size() && !want.empty(); i++)
+                  {
+                      std::string n = GpuNames()[i];
+                      std::transform(n.begin(), n.end(), n.begin(), [](unsigned char c) { return char(tolower(c)); });
+                      if (n == want)
+                          g_gpu = int(i) + 1;
+                  }
+              }
+              return g_gpu;
+          },
+          [](DisplaySettings&, int v) {
+              g_gpu = v;
+              SaveSetting(SettingsPath(), "Display", "Gpu", v ? GpuNames()[v - 1] : std::string("Auto"));
+          } },
         { "FRAME RATE", "Raises the game's 30 fps cap. Game speed is unchanged. Above 60 needs a high-refresh monitor or V-Sync off.",
           { "30 FPS", "60 FPS", "120 FPS", "144 FPS", "165 FPS", "240 FPS" },
           [](const DisplaySettings& s) { return StepIndex(kFrameRates, 6, s.frameRate); }, [](DisplaySettings& s, int v) { s.frameRate = kFrameRates[v]; } },
@@ -507,7 +553,11 @@ void RecompPageDraw(ImFont* title, ImFont* body)
             v = sel ? std::string("< ") + r.values[size_t(Value(r, s))] + " >" : r.values[size_t(Value(r, s))];
         else if (r.kind == Row::Submenu)
             v = ">";
-        text(body, 17.0f, P(kValue, y + 3), c, v.c_str());
+        // Long values (GPU names) shrink to end before the description column.
+        float size = 17.0f;
+        if (const float w = body->CalcTextSizeA(size * k, FLT_MAX, 0.0f, v.c_str()).x / k; w > 580.0f - kValue)
+            size = std::max(10.0f, size * (580.0f - kValue) / w);
+        text(body, size, P(kValue, y + 3 + (17.0f - size) * 0.5f), c, v.c_str());
     }
     // Description of the selected row, right column.
     text(body, 15.0f, P(590, kTop + 2), col(235, 235, 235), Rows()[size_t(selected)].desc, 330.0f * k);

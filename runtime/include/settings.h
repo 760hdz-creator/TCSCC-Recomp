@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 struct DisplaySettings
 {
@@ -100,6 +101,12 @@ const char* GameLanguageName(uint32_t id); // "English" .. ; nullptr if not one 
 // section). Other lines are kept as they are. Written to a temporary file, then renamed over.
 bool SaveSetting(const std::filesystem::path& ini, const std::string& section, const std::string& key, const std::string& value);
 std::filesystem::path SettingsPath();
+// [Display] Gpu=Auto|<adapter name>: the GPU the renderer uses, read at startup (applies on the next
+// start). Lowercased; "" or "auto" = Auto: the hardware GPU with the most dedicated video memory (a
+// graphics card before integrated graphics). An unknown name falls back to Auto. Env SCDA_ADAPTER=<n> wins.
+std::string GpuSetting();
+// Hardware GPU names in DXGI high-performance order (d3d11_renderer.cpp), UTF-8, software adapters left out.
+std::vector<std::string> HardwareGpuNames();
 // [Online] Enabled=1: System Link over Steam (online/xnet.cpp), read at startup. Default off.
 bool OnlineEnabledSetting();
 // [Profile] Name: the profile name / gamertag (F1 Display > Profile name), case kept; "" = not set

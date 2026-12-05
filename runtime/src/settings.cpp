@@ -390,6 +390,18 @@ std::string ProfileNameSetting()
     return name;
 }
 
+std::string GpuSetting()
+{
+    std::string gpu;
+    ForEachSetting(SettingsPath(), "display", [&](const std::string& key, const std::string& value) {
+        if (key == "gpu")
+            gpu = value == "auto" ? "" : value;
+    });
+    while (!gpu.empty() && (gpu.back() == ' ' || gpu.back() == '\t'))
+        gpu.pop_back();
+    return gpu;
+}
+
 bool OnlineEnabledSetting()
 {
     // On by default ([Online] Enabled=0 turns it off). Without a running Steam client the transport is

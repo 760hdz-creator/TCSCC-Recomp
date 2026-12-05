@@ -684,13 +684,21 @@ void D3D11Renderer::ReleaseAll()
     Release(m_device);
 }
 
-// High-performance adapter (IDXGIFactory6 GPU preference; older Windows: enumeration order).
-// Null = none found: the default device.
-static ComPtr<IDXGIAdapter1> PickAdapter()
+// Hardware adapters in high-performance order (IDXGIFactory6 GPU preference; older Windows:
+// enumeration order). Software adapters (WARP, Basic Render Driver) are left out.
+struct GpuAdapter
 {
+    ComPtr<IDXGIAdapter1> adapter;
+    std::string name; // UTF-8
+    uint64_t vram = 0;
+    UINT index = 0;   // position in the order (SCDA_ADAPTER)
+};
+static std::vector<GpuAdapter> HardwareAdapters(bool log)
+{
+    std::vector<GpuAdapter> out;
     ComPtr<IDXGIFactory1> factory;
     if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))))
-        return nullptr;
+        return out;
     ComPtr<IDXGIFactory6> f6;
     factory.As(&f6);
     auto at = [&](UINT i, ComPtr<IDXGIAdapter1>& a) {
@@ -698,19 +706,74 @@ static ComPtr<IDXGIAdapter1> PickAdapter()
             return SUCCEEDED(f6->EnumAdapterByGpuPreference(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(&a)));
         return SUCCEEDED(factory->EnumAdapters1(i, &a));
     };
-    const char* forced = getenv("SCDA_ADAPTER");
-    ComPtr<IDXGIAdapter1> pick, a;
+    ComPtr<IDXGIAdapter1> a;
     for (UINT i = 0; at(i, a); i++, a.Reset())
     {
         DXGI_ADAPTER_DESC1 d{};
         a->GetDesc1(&d);
-        const bool software = (d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0;
-        RuntimeLog("[d3d11] adapter %u: %ls (vendor %04X, %llu MB)%s\n", i, d.Description, d.VendorId,
-            (unsigned long long)(d.DedicatedVideoMemory >> 20), software ? " software" : "");
-        if (forced ? i == UINT(atoi(forced)) : !pick && !software)
-            pick = a;
+        const bool software = (d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0 || d.VendorId == 0x1414; // Microsoft
+        if (log)
+            RuntimeLog("[d3d11] adapter %u: %ls (vendor %04X, %llu MB)%s\n", i, d.Description, d.VendorId,
+                (unsigned long long)(d.DedicatedVideoMemory >> 20), software ? " software" : "");
+        if (software)
+            continue;
+        char name[256] = {};
+        WideCharToMultiByte(CP_UTF8, 0, d.Description, -1, name, sizeof(name) - 1, nullptr, nullptr);
+        std::string n = name;
+        while (!n.empty() && n.back() == ' ')
+            n.pop_back();
+        out.push_back({ a, n, uint64_t(d.DedicatedVideoMemory), i });
     }
-    return pick;
+    return out;
+}
+
+std::vector<std::string> HardwareGpuNames()
+{
+    std::vector<std::string> names;
+    for (const GpuAdapter& g : HardwareAdapters(false))
+        names.push_back(g.name);
+    return names;
+}
+
+// The adapter to render on: SCDA_ADAPTER=<n> (that index of the order), else [Display] Gpu by name,
+// else Auto = the most dedicated video memory (a graphics card over integrated graphics, even when
+// Windows ranks the integrated one first), ties in high-performance order. Null = none: default device.
+static ComPtr<IDXGIAdapter1> PickAdapter()
+{
+    const std::vector<GpuAdapter> all = HardwareAdapters(true);
+    if (const char* forced = getenv("SCDA_ADAPTER"))
+    {
+        for (const GpuAdapter& g : all)
+            if (g.index == UINT(atoi(forced)))
+                return g.adapter;
+        return nullptr;
+    }
+    const std::string wanted = GpuSetting();
+    auto lower = [](std::string s) {
+        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(tolower(c)); });
+        return s;
+    };
+    const GpuAdapter* pick = nullptr;
+    if (!wanted.empty())
+    {
+        for (const GpuAdapter& g : all)
+            if (lower(g.name) == wanted)
+            {
+                pick = &g;
+                break;
+            }
+        if (!pick)
+            RuntimeLog("[d3d11] GPU \"%s\" not found: Auto\n", wanted.c_str());
+    }
+    const bool byName = pick != nullptr;
+    if (!pick)
+        for (const GpuAdapter& g : all)
+            if (!pick || g.vram > pick->vram)
+                pick = &g;
+    if (!pick)
+        return nullptr;
+    RuntimeLog("[d3d11] GPU %s: %s\n", byName ? "setting" : "Auto", pick->name.c_str());
+    return pick->adapter;
 }
 
 D3D11Renderer::~D3D11Renderer() { ReleaseAll(); }
@@ -737,9 +800,9 @@ bool D3D11Renderer::Init(HWND hwnd, uint32_t width, uint32_t height, bool vsync,
     D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_11_0;
     // SCDA_D3D_DEBUG=1: debug layer; its messages go to the runtime log after each frame.
     UINT flags = getenv("SCDA_D3D_DEBUG") ? D3D11_CREATE_DEVICE_DEBUG : 0;
-    // Laptops with integrated + dedicated graphics: the first adapter Windows lists can be the
-    // integrated one. Ask DXGI for the high-performance GPU (SCDA_ADAPTER=<n>: that index of the
-    // same order instead, for tests on a second GPU). Every adapter is logged.
+    // Laptops/desktops with integrated + dedicated graphics: the first adapter Windows lists can be the
+    // integrated one. PickAdapter: [Display] Gpu, else the dedicated card (SCDA_ADAPTER=<n> for tests).
+    // Every adapter is logged.
     ComPtr<IDXGIAdapter1> chosen = PickAdapter();
     const D3D_DRIVER_TYPE driver = chosen ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_HARDWARE;
     HRESULT hr = D3D11CreateDeviceAndSwapChain(chosen.Get(), driver, nullptr, flags, &level, 1,
