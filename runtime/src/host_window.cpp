@@ -52,6 +52,42 @@ constexpr UINT kSetModeMessage = WM_APP + 3; // wp = DisplaySettings::Mode
 static std::atomic<int> g_windowMode{-1};      // the mode the window is in (-1 before it exists)
 static RECT g_windowedRect;                    // window rect to return to from full screen
 
+// Windowed mode takes the cursor only after a click in the game area (forge: the window could not be
+// moved: the cursor was held inside the client area as soon as the window had focus, so the title bar
+// was out of reach). Focus loss or a switch to windowed frees it again. Full screen holds it on focus.
+static bool g_clickHeld;
+static std::atomic<bool> g_swallowButtons{ false }; // the click that took the cursor: not a game input
+static bool WantHold(HWND hwnd)
+{
+    return MouseLookOn() && !OverlayWantsCursor() && GetForegroundWindow() == hwnd &&
+           (g_windowMode.load() != int(DisplaySettings::Windowed) || g_clickHeld);
+}
+
+bool HostMouseButtonsLive()
+{
+    HWND hwnd = g_hwnd.load();
+    if (!hwnd || GetForegroundWindow() != hwnd)
+        return false;
+    const bool anyDown = (GetAsyncKeyState(VK_LBUTTON) | GetAsyncKeyState(VK_RBUTTON) | GetAsyncKeyState(VK_MBUTTON) |
+                          GetAsyncKeyState(VK_XBUTTON1) | GetAsyncKeyState(VK_XBUTTON2)) & 0x8000;
+    if (g_swallowButtons.load())
+    {
+        if (anyDown)
+            return false;
+        g_swallowButtons = false;
+    }
+    if (g_cursorHeld)
+        return true;
+    // Cursor free (mouse look off, or windowed before the capturing click): only clicks in the game
+    // area count, never a drag of the title bar or a click on the frame.
+    POINT pt;
+    RECT rc;
+    GetCursorPos(&pt);
+    ScreenToClient(hwnd, &pt);
+    GetClientRect(hwnd, &rc);
+    return !MouseLookOn() && PtInRect(&rc, pt);
+}
+
 // Borderless full screen covers the monitor the window is on; windowed restores the last windowed rect.
 static void ApplyWindowMode(HWND hwnd, DisplaySettings::Mode mode)
 {
@@ -82,6 +118,9 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     {
         if (g_windowMode.load() != int(wp))
             ApplyWindowMode(hwnd, DisplaySettings::Mode(wp));
+        g_clickHeld = false;
+        if (g_rawMouse)
+            HoldCursor(hwnd, WantHold(hwnd));
         return 0;
     }
     // F1 or L3+R3 (kOverlayToggleMessage) opens and closes the Extra Settings menu (Esc closes it too);
@@ -95,7 +134,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     {
         OverlayToggle();
         if (g_rawMouse)
-            HoldCursor(hwnd, MouseLookOn() && !OverlayWantsCursor() && GetForegroundWindow() == hwnd);
+            HoldCursor(hwnd, WantHold(hwnd));
         return 0;
     }
     // SCDA_DEBUG_KEYS=1: F9 occlusion queries all visible, F11 culling off (F10 is a system key) (draw_state.h), toggled live;
@@ -118,7 +157,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     if (msg == kOverlayCursorMessage)
     {
         if (g_rawMouse)
-            HoldCursor(hwnd, MouseLookOn() && !OverlayWantsCursor() && GetForegroundWindow() == hwnd);
+            HoldCursor(hwnd, WantHold(hwnd));
         return 0;
     }
     if (OverlayWndProc(hwnd, msg, wp, lp))
@@ -148,8 +187,11 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_ACTIVATE:
         g_absX = INT_MIN; // an absolute pointer re-enters anywhere: no jump on the first motion
+        if (LOWORD(wp) == WA_INACTIVE)
+            g_clickHeld = false;
         if (g_rawMouse)
-            HoldCursor(hwnd, MouseLookOn() && LOWORD(wp) != WA_INACTIVE && !OverlayWantsCursor());
+            HoldCursor(hwnd, LOWORD(wp) != WA_INACTIVE && MouseLookOn() && !OverlayWantsCursor() &&
+                                 (g_windowMode.load() != int(DisplaySettings::Windowed) || g_clickHeld));
         break; // DefWindowProc gives the window keyboard focus
     case WM_INPUT:
     {
@@ -180,6 +222,20 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         return DefWindowProcW(hwnd, msg, wp, lp);
     }
+    case WM_LBUTTONDOWN:
+    case WM_RBUTTONDOWN:
+    case WM_MBUTTONDOWN:
+    case WM_XBUTTONDOWN:
+        // Windowed: a click in the game area takes the cursor for mouse look (that click is not a shot).
+        if (g_rawMouse && !g_cursorHeld && g_windowMode.load() == int(DisplaySettings::Windowed) && MouseLookOn() &&
+            !OverlayWantsCursor())
+        {
+            g_clickHeld = true;
+            g_swallowButtons = true;
+            HoldCursor(hwnd, WantHold(hwnd));
+            return 0;
+        }
+        break;
     case WM_MOUSEMOVE: // counted only: the mouse summary in tcscc.log compares it with raw input
         MouseEvent(MouseEventKind::WindowMove);
         break;
@@ -251,7 +307,7 @@ static void WindowThread(DisplaySettings s)
         g_rawMouse = RegisterRawInputDevices(&rid, 1, sizeof(rid)) != FALSE;
         RuntimeLog("[input] mouse look %s, raw mouse input %s (error %lu)\n", CurrentInputSettings().mouseLook ? "on" : "off",
             g_rawMouse ? "registered" : "FAILED", g_rawMouse ? 0ul : GetLastError());
-        if (MouseLookOn() && GetForegroundWindow() == hwnd)
+        if (WantHold(hwnd))
             HoldCursor(hwnd, true);
     }
     g_hwnd = hwnd;

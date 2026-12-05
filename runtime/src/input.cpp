@@ -13,6 +13,7 @@
 #include <gpu/frame_queue.h>
 #include <input.h>
 #include <keybinds.h>
+#include "host_window.h"
 #include <recomp_page.h>
 #include <online_identity.h>
 #include <string>
@@ -209,6 +210,9 @@ void FilterMenuShortcut(XINPUT_GAMEPAD& g, bool escapeDown, bool& waitRelease)
 }
 
 static bool KeyDown(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+// Game bindings: mouse buttons only while HostMouseButtonsLive (not a title-bar drag or the click that
+// took the cursor in windowed mode).
+static bool GameKeyDown(int vk) { return KeyDown(vk) && (!IsMouseKey(vk) || HostMouseButtonsLive()); }
 
 static bool GameWindowFocused()
 {
@@ -310,7 +314,7 @@ SCDA_IMPORT(XamInputGetState)
             wheelUpHold = 3;
         if (wheel < 0)
             wheelDownHold = 3;
-        XINPUT_GAMEPAD k = KeyboardGamepad(KeyDown, CurrentKeyBindings(), wheelUpHold > 0, wheelDownHold > 0);
+        XINPUT_GAMEPAD k = KeyboardGamepad(GameKeyDown, CurrentKeyBindings(), wheelUpHold > 0, wheelDownHold > 0);
         wheelUpHold -= wheelUpHold > 0;
         wheelDownHold -= wheelDownHold > 0;
         keyboardActive = k.wButtons || k.bLeftTrigger || k.bRightTrigger || k.sThumbLX || k.sThumbLY || k.sThumbRX || k.sThumbRY ||
