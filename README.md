@@ -101,6 +101,7 @@ otherwise. **Online is on by default** (without Steam running the game plays off
 
 | Option | What it does |
 |-|-|
+| **Graphics card** | Auto (default) uses the graphics card with the most video memory, so a dedicated card is used over integrated graphics. You can also pick a GPU by name. Applies the next time the game starts. |
 | **Frame rate cap** | 30 (console), 60, 120, 144, 165 or 240. Game speed is unchanged (checked: the game clock, walk speed and cutscene timing match at 30, 60, 120 and 144 fps). Above 60 needs a high-refresh monitor or VSync off. Cutscenes stay at the game's own 30. |
 | **Ultrawide** | In a window wider than 16:9, shows more at the sides (Hor+) instead of black bars. The HUD and menus are stretched; objective markers stay on their targets. |
 | **Draw distance** | Console (default), High, Ultra or Maximum. Small objects stay visible and models keep their detailed versions 2x (High) or 4x (Ultra) further away. Maximum never hides or simplifies them. No measurable fps cost at 60 fps on 01_Market. |
@@ -195,6 +196,11 @@ Private Match (Y) and Steam invites to a Player Match don't work yet.
 - Send `tcscc.log` and `steam_helper.log` (next to `tcscc.exe`) with a bug report.
 
 ## Patch notes
+
+### 2026-12-05: 0.1.12, choose your GPU, movable window
+- **New: Graphics card option** in RECOMP SETTINGS. Auto now picks the dedicated card over integrated graphics, even on PCs where Windows lists the integrated one first.
+- **Fixed: the window could not be moved in windowed mode.** Mouse look held the cursor inside the window as soon as it had focus. Now the game takes the mouse only after you click inside it; Alt+Tab frees it. Dragging the title bar no longer fires or turns the camera.
+- **Smoother frame pacing** (ported from the Blacklist 360 recomp): the GPU command processor wakes faster, and the frame queue limit counts game frames.
 
 ### 2026-11-05: PlayStation icons, keyboard and mouse controls
 - **New: NIS upscaler** (NVIDIA Image Scaling) next to Lanczos, under Upscaling.
