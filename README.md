@@ -45,6 +45,20 @@ This project is free, and it stays free. I work on it in my free time. If you'd 
 
 ---
 
+## Contents
+
+- [What is this?](#what-is-this)
+- [Screenshots](#screenshots)
+- [What works](#what-works)
+- [Options (RECOMP SETTINGS in the main menu, or F1 / L3+R3 in game)](#options-recomp-settings-in-the-main-menu-or-f1--l3r3-in-game)
+- [Controls](#controls)
+- [Playing online](#playing-online)
+- [Patch notes](#patch-notes)
+- [Building from source](#building-from-source)
+- [Reporting bugs](#reporting-bugs)
+- [Credits and license](#credits-and-license)
+- [Legal](#legal)
+
 ## What is this?
 
 *Splinter Cell: Conviction* came out on Xbox 360 first. This project turns the console's program
@@ -92,6 +106,8 @@ and the runtime started as a fork of it, but every engine-specific fix has been 
 | PlayStation 4 / 5 controllers (DualShock 4, DualSense) | Supported, icons verified; not yet tested with a real pad |
 | Steam invites to a Player Match | Works on one PC (two copies); not yet tested between two Steam accounts |
 | Private Match, voice chat, leaderboards | Not yet |
+
+<a id="options-recomp-settings-in-the-main-menu-or-f1--l3r3-in-game"></a>
 
 ## Options (RECOMP SETTINGS in the main menu, or F1 / L3+R3 in game)
 
