@@ -1,0 +1,36 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Tom Clancy's Splinter Cell: Conviction",
+  "wikidata": "Q907508",
+  "system": "Xbox 360",
+  "type": "recomp",
+  "original": {
+    "region": "USA, Europe"
+  },
+  "project": "TCSCC Recomp",
+  "status": "released",
+  "targets": [
+    "Windows"
+  ],
+  "toolchain": [
+    "XenonRecomp",
+    "XenosRecomp"
+  ],
+  "approach": "Static recompilation to C++",
+  "maintainers": [
+    {
+      "name": "8gram Labs",
+      "link": "https://8gramlabs.com"
+    }
+  ],
+  "mirrors": [
+    "https://git.8gramlabs.com/8gramlabs/TCSCC-Recomp",
+    "https://gitlab.com/octagram-labs-group/TCSCC-Recomp"
+  ],
+  "launchers": [
+    {
+      "path": "recomplauncher.json"
+    }
+  ],
+  "notes": "Needs your own disc image. All 11 story chapters and Deniable Ops play. Co-op and Face-Off work online over Steam."
+}
