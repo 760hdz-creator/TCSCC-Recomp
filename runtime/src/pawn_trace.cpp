@@ -419,16 +419,28 @@ bool MouseDirectApply(int dx, int dy, float unitsPerCount, bool invertY)
             logged = true, RuntimeLog("[mouse-direct] online match: mouse look goes through the right stick (synced input)\n");
         return false;
     }
+    // SCDA_TRACE_MOUSE_DIRECT=1: why polls with mouse motion fall back to the stick, every 600 such polls.
+    static const bool trace = getenv("SCDA_TRACE_MOUSE_DIRECT") != nullptr;
+    static int movePolls, noCamera, otherCamera, badView, gapFail;
+    static uint32_t otherVt;
+    if (trace && (dx || dy) && ++movePolls == 600)
+    {
+        RuntimeLog("[mouse-direct] 600 moving polls: no camera %d, other camera class %d (vt %08X), bad view %d, gap %d\n",
+                   noCamera, otherCamera, otherVt, badView, gapFail);
+        movePolls = noCamera = otherCamera = badView = gapFail = 0;
+    }
     const uint32_t camera = off ? 0 : GuestLoad32(kCurrentCamera);
-    if (camera < 0x40000000 || camera >= 0x7FFFF000 || GuestLoad32(camera) != kCameraVt)
-        return false;
+    if (camera < 0x40000000 || camera >= 0x7FFFF000)
+        return noCamera += dx || dy, false;
+    if (GuestLoad32(camera) != kCameraVt)
+        return otherVt = GuestLoad32(camera), otherCamera += dx || dy, false;
     const float k = unitsPerCount;
     // The view rotation the camera copies every frame: camera +0x580 -> view struct, int pitch/yaw at
     // +0x264FC (found with SCDA_FIND_ROT: the only copy whose writes stick). Checked against the camera's
     // own copy so a stale or different struct is never written.
     const uint32_t view = GuestLoad32(camera + 0x580);
     if (view < 0x40000000 || view >= 0x7FFD9000)
-        return false;
+        return badView += dx || dy, false;
     const uint32_t rot = view + 0x264FC;
     uint32_t end;
     if (!Committed(rot, end) || end < rot + 8)
@@ -440,16 +452,32 @@ bool MouseDirectApply(int dx, int dy, float unitsPerCount, bool invertY)
         static int bad = 0;
         if (bad < 5)
             bad++, RuntimeLog("[mouse-direct] view %08X pitch %d yaw %d != camera %d %d\n", view, pitch, yaw, camPitch, camYaw);
-        return false;
+        return gapFail += dx || dy, false;
+    }
+    // SCDA_TRACE_MOUSE_DIRECT=1: per camera, the largest view/camera gap seen, every 600 polls (Banya, fast turns:
+    // 200, so the 4096 check above does not drop a fast flick onto the stick).
+    if (trace)
+    {
+        static int polls, maxGap, over;
+        const int gap = std::max(std::abs(pitch - camPitch), int(std::abs(int16_t(uint16_t(yaw - camYaw)))));
+        maxGap = std::max(maxGap, gap), over += gap > 4096;
+        if (++polls == 600)
+            RuntimeLog("[mouse-direct] camera %08X: largest gap %d, %d of 600 polls over 4096\n", camera, maxGap, over),
+                polls = maxGap = over = 0;
     }
     if (dx || dy)
     {
         static uint32_t lastView;
         if (view != lastView)
             lastView = view, RuntimeLog("[mouse-direct] turning camera %08X view %08X (pitch %d yaw %d)\n", camera, view, pitch, yaw);
+        // Fractions of a unit carry to the next poll, so slow hand movement at a low sensitivity is not rounded away.
+        static float carryYaw, carryPitch;
+        const float fy = dx * k + carryYaw, fp = (invertY ? dy : -dy) * k + carryPitch;
+        const int32_t addYaw = int32_t(fy), addPitch = int32_t(fp);
+        carryYaw = fy - addYaw, carryPitch = fp - addPitch;
         // The title clamps the top itself (12731) but not the bottom: keep the stick's floor (measured -8919).
-        GuestStore32(rot, uint32_t(std::clamp(pitch + int32_t(std::lround((invertY ? dy : -dy) * k)), -8919, 16384)));
-        GuestStore32(rot + 4, uint32_t(yaw + int32_t(std::lround(dx * k))));
+        GuestStore32(rot, uint32_t(std::clamp(pitch + addPitch, -8919, 16384)));
+        GuestStore32(rot + 4, uint32_t(yaw + addYaw));
     }
     return true;
 }
